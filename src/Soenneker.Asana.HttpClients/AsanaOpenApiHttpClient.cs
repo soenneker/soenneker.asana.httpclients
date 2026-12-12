@@ -14,6 +14,8 @@ namespace Soenneker.Asana.HttpClients;
 /// <inheritdoc cref="IAsanaOpenApiHttpClient" />
 public sealed class AsanaOpenApiHttpClient : IAsanaOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(AsanaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class AsanaOpenApiHttpClient : IAsanaOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(AsanaOpenApiHttpClient), (config: _config, baseUrl: _config["Asana:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Asana:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Asana:ApiKey");
             string authHeaderName = state.config["Asana:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class AsanaOpenApiHttpClient : IAsanaOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(AsanaOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(AsanaOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
