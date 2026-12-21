@@ -14,12 +14,17 @@ namespace Soenneker.Asana.HttpClients;
 /// <inheritdoc cref="IAsanaOpenApiHttpClient" />
 public sealed class AsanaOpenApiHttpClient : IAsanaOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(AsanaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(AsanaOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://app.asana.com/api/1.0";
+    private static readonly Uri _prodBaseAddress = new("https://app.asana.com/api/1.0");
 
     public AsanaOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class AsanaOpenApiHttpClient : IAsanaOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Asana:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Asana:ApiKey");
-            string authHeaderName = state.config["Asana:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Asana:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Asana:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Asana:ApiKey");
+            string authHeaderName = config["Asana:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Asana:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
